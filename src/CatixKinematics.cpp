@@ -48,40 +48,40 @@ std::vector<std::shared_ptr<limb::ILimb2Dof>> makeLegs2Dof(const std::vector<std
 
     size_t legIndex = 0;
     limb::LimbSegment frontLeftLowerSegment;
-    frontLeftLowerSegment.jointServo = joints[0];
+    frontLeftLowerSegment.jointServo = joints[1];
     frontLeftLowerSegment.linkLength = LOWER_SEGMENT_LENGTH_METERS;
     limb::LimbSegment frontLeftUpperSegment;
-    frontLeftUpperSegment.jointServo = joints[1];
+    frontLeftUpperSegment.jointServo = joints[0];
     frontLeftUpperSegment.linkLength = UPPER_SEGMENT_LENGTH_METERS;
     auto frontLeftLeg = std::make_shared<limb::Leg2Dof>(legIndex, frontLeftLowerSegment, frontLeftUpperSegment);
     legs.push_back(frontLeftLeg);
     
     legIndex = 1;
     limb::LimbSegment frontRightLowerSegment;
-    frontRightLowerSegment.jointServo = joints[2];
+    frontRightLowerSegment.jointServo = joints[3];
     frontRightLowerSegment.linkLength = LOWER_SEGMENT_LENGTH_METERS;
     limb::LimbSegment frontRightUpperSegment;
-    frontRightUpperSegment.jointServo = joints[3];
+    frontRightUpperSegment.jointServo = joints[2];
     frontRightUpperSegment.linkLength = UPPER_SEGMENT_LENGTH_METERS;
     auto frontRightLeg = std::make_shared<limb::Leg2Dof>(legIndex, frontRightLowerSegment, frontRightUpperSegment);
     legs.push_back(frontRightLeg);
 
     legIndex = 2;
     limb::LimbSegment rearRightLowerSegment;
-    rearRightLowerSegment.jointServo = joints[4];
+    rearRightLowerSegment.jointServo = joints[5];
     rearRightLowerSegment.linkLength = LOWER_SEGMENT_LENGTH_METERS;
     limb::LimbSegment rearRightUpperSegment;
-    rearRightUpperSegment.jointServo = joints[5];
+    rearRightUpperSegment.jointServo = joints[4];
     rearRightUpperSegment.linkLength = UPPER_SEGMENT_LENGTH_METERS;
     auto rearRightLeg = std::make_shared<limb::Leg2Dof>(legIndex, rearRightLowerSegment, rearRightUpperSegment);
     legs.push_back(rearRightLeg);
 
     legIndex = 3;
     limb::LimbSegment rearLeftLowerSegment;
-    rearLeftLowerSegment.jointServo = joints[6];
+    rearLeftLowerSegment.jointServo = joints[7];
     rearLeftLowerSegment.linkLength = LOWER_SEGMENT_LENGTH_METERS;
     limb::LimbSegment rearLeftUpperSegment;
-    rearLeftUpperSegment.jointServo = joints[7];
+    rearLeftUpperSegment.jointServo = joints[6];
     rearLeftUpperSegment.linkLength = UPPER_SEGMENT_LENGTH_METERS;
     auto rearLeftLeg = std::make_shared<limb::Leg2Dof>(legIndex, rearLeftLowerSegment, rearLeftUpperSegment);
     legs.push_back(rearLeftLeg);
