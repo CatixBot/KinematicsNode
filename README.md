@@ -19,14 +19,22 @@ ros2 launch catix_kinematics locomotion.launch.py
 Locomotion sends coordinated foot targets to the kinematics node, which
 publishes a single eight-joint trajectory to the servo node. The linear and
 angular speed services accept signed values in m/s and rad/s respectively.
+Positive linear speed moves forward. Positive angular speed turns left
+when viewed from above. Negative speeds reverse these directions.
 A new speed command replaces the previous mode. A zero speed completes the
 stop and returns the robot to its standing pose.
 Before turning, the robot moves its feet closer together. With the default
-servo settings this takes about 15 seconds.
+servo settings this takes about 15 seconds. The gait then accelerates over
+one 20-second cycle.
+
+Try one speed command at a time from the standing pose. Let the robot complete
+the stop before starting another movement.
 
 ```bash
 ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0004}'
+ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: -0.0004}'
 ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: 0.008}'
+ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: -0.008}'
 ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0}'
 ```
 
@@ -34,7 +42,9 @@ The launch file loads the servo configuration and model joint limits at
 startup. Requested speed is checked against planned joint movements before
 the command is accepted. Walking and turning have been verified in Gazebo
 at ±0.0004 m/s and ±0.008 rad/s. Actual speed and heading depend on contact
-with the ground.
+with the ground. The heading can change during either pose transition.
+Observe three full gait cycles after acceleration to check the turning direction.
+Allow up to 29 seconds for the stop and settling in Gazebo.
 
 ## Control with `/cmd_vel`
 
