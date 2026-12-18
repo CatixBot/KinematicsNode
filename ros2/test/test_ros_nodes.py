@@ -173,6 +173,14 @@ class Session:
         before = len(self.trajectories)
         foot_before = len(self.foot_messages)
         forwarded_before = len(self.forwarded)
+        if self.with_servo and advance_ns >= 90_000_000:
+            # Gazebo updates /clock between trajectory commands. Give the
+            # servo node a recent clock sample even if the command arrives
+            # before its callback for the final tick.
+            intermediate = 89_000_000
+            self.send_clock(intermediate)
+            self.quiet(0.01)
+            advance_ns -= intermediate
         self.send_clock(advance_ns)
         if not required:
             self.quiet()
@@ -196,7 +204,8 @@ class Session:
         self.previous_angles = angles
         assert self.max_joint_delta <= 0.0085 + 1e-9
         if self.with_servo:
-            self.wait(lambda: len(self.forwarded) > forwarded_before, 'servo node did not forward target')
+            self.wait(lambda: len(self.forwarded) > forwarded_before,
+                      f'servo node did not forward target {len(self.trajectories)} at {self.clock_ns / 1e9}s: {angles}')
             assert len(self.forwarded) == forwarded_before + 1
             assert list(self.forwarded[-1].points[-1].positions) == list(point.positions)
         return angles

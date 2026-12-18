@@ -24,6 +24,7 @@ namespace catix_kinematics
         double dutyFactor = 0.8;       // fraction of the cycle in stance
         double maxStepLength = 0.008;  // meters
         double maxStepHeight = 0.003;  // meters
+        unsigned stopRampQuarters = 4; // deceleration in quarter cycles
     };
 
     class CrawlGait

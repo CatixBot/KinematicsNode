@@ -38,7 +38,7 @@ namespace catix_kinematics
         if (!std::isfinite(config.cycleDuration) || config.cycleDuration <= 0.0 ||
             !std::isfinite(config.dutyFactor) || config.dutyFactor < 0.75 || config.dutyFactor >= 1.0 ||
             !std::isfinite(config.maxStepLength) || config.maxStepLength <= 0.0 ||
-            !std::isfinite(config.maxStepHeight) || config.maxStepHeight < 0.0)
+            !std::isfinite(config.maxStepHeight) || config.maxStepHeight < 0.0 || config.stopRampQuarters == 0)
             throw std::invalid_argument("invalid crawl configuration");
 
         for (std::size_t leg = 0; leg < standingPose.size(); ++leg)
@@ -177,7 +177,7 @@ namespace catix_kinematics
                 pendingCommand = command;
                 // End the deceleration in an all-feet-down interval. Keep the
                 // current phase and swing order until the amplitude reaches zero.
-                beginRamp(speed, 0.0, now, config.cycleDuration + remainingSwingTime(now));
+                beginRamp(speed, 0.0, now, config.cycleDuration * quarterCycle * config.stopRampQuarters + remainingSwingTime(now));
                 state = State::Stopping;
             }
         }

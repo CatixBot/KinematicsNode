@@ -113,6 +113,110 @@ namespace
         require(!slow.nextTargets(), "rejected command started motion");
     }
 
+    JointAngles nextAngles(Locomotion& motion, const JointAngles& previous)
+    {
+        Kinematics kinematics(limits);
+        std::string reason;
+        const auto targets = motion.nextTargets();
+        require(targets.has_value(), "motion ended early");
+        const auto angles = kinematics.inverse(*targets, reason);
+        require(angles.has_value(), reason);
+        for (std::size_t joint = 0; joint < angles->size(); ++joint)
+            require(std::abs((*angles)[joint] - previous[joint]) <= 0.0085, "transition rate exceeded");
+        return *angles;
+    }
+
+    bool atPose(const JointAngles& angles, const JointAngles& pose)
+    {
+        for (std::size_t joint = 0; joint < angles.size(); ++joint)
+            if (std::abs(angles[joint] - pose[joint]) > 1e-5)
+                return false;
+        return true;
+    }
+
+    void testTurnTransitions(double speed)
+    {
+        Locomotion motion(limits, stand, 0.1);
+        JointAngles compact = stand;
+        for (std::size_t joint = 0; joint < compact.size(); joint += 2)
+            compact[joint] = std::copysign(25 * pi / 180, compact[joint]);
+
+        accept(motion, {MotionMode::Angular, speed});
+        auto angles = stand;
+        bool entered = false;
+        for (int step = 0; step < 690; ++step)
+        {
+            // At every phase, including entering the compact pose, zero must
+            // be accepted and reach the original standing pose within 24 s.
+            auto stopping = motion;
+            accept(stopping, {MotionMode::Linear, 0.0});
+            auto stopped = angles;
+            int samples = 0;
+            while (const auto targets = stopping.nextTargets())
+            {
+                Kinematics kinematics(limits);
+                std::string reason;
+                const auto next = kinematics.inverse(*targets, reason);
+                require(next.has_value(), reason);
+                for (std::size_t joint = 0; joint < next->size(); ++joint)
+                    require(std::abs((*next)[joint] - stopped[joint]) <= 0.0085, "stop rate exceeded");
+                stopped = *next;
+                require(++samples <= 240, "turn stop took longer than 24 s");
+            }
+            require(atPose(stopped, stand), "turn stop did not return to stand");
+
+            angles = nextAngles(motion, angles);
+            entered |= atPose(angles, compact);
+            if (step < 80)
+            {
+                for (std::size_t joint = 1; joint < angles.size(); joint += 2)
+                    require(std::abs(angles[joint] - stand[joint]) < 1e-5, "knee moved during entry");
+            }
+        }
+        require(entered, "turn pose was never reached");
+
+        // A reversal must first return to stand, then enter the turn pose again.
+        accept(motion, {MotionMode::Angular, -speed});
+        bool reachedStand = false;
+        bool enteredAgain = false;
+        for (int step = 0; step < 370; ++step)
+        {
+            angles = nextAngles(motion, angles);
+            reachedStand |= atPose(angles, stand);
+            enteredAgain |= reachedStand && atPose(angles, compact);
+        }
+        require(enteredAgain, "reversal did not pass through stand");
+
+        accept(motion, {MotionMode::Linear, 0.0004});
+        reachedStand = false;
+        for (int step = 0; step < 450; ++step)
+        {
+            angles = nextAngles(motion, angles);
+            reachedStand |= atPose(angles, stand);
+        }
+        require(reachedStand && !atPose(angles, compact), "turn to walk did not pass through stand");
+    }
+
+    void testInterruptedEntry()
+    {
+        Locomotion motion(limits, stand, 0.1);
+        accept(motion, {MotionMode::Angular, 0.008});
+        auto angles = stand;
+        for (int step = 0; step < 30; ++step)
+            angles = nextAngles(motion, angles);
+        accept(motion, {MotionMode::Angular, -0.008});
+        for (int step = 0; step < 10; ++step)
+            angles = nextAngles(motion, angles);
+        accept(motion, {MotionMode::Linear, 0.0004});
+        bool reachedStand = false;
+        for (int step = 0; step < 300; ++step)
+        {
+            angles = nextAngles(motion, angles);
+            reachedStand |= atPose(angles, stand);
+        }
+        require(reachedStand, "interrupted entry did not return to stand");
+    }
+
     void testStopNearSpeedLimit()
     {
         Locomotion motion(limits, stand, 0.1);
@@ -138,6 +242,9 @@ int main()
         testMotion({MotionMode::Angular, -0.008});
         testTransitions();
         testStopNearSpeedLimit();
+        testTurnTransitions(0.008);
+        testTurnTransitions(-0.008);
+        testInterruptedEntry();
         std::cout << "Locomotion preview and streaming tests passed.\n";
         return 0;
     }

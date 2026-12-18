@@ -21,6 +21,8 @@ publishes a single eight-joint trajectory to the servo node. The linear and
 angular speed services accept signed values in m/s and rad/s respectively.
 A new speed command replaces the previous mode. A zero speed completes the
 stop and returns the robot to its standing pose.
+Before turning, the robot moves its feet closer together. With the default
+servo settings this takes about 15 seconds.
 
 ```bash
 ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0004}'
@@ -30,8 +32,9 @@ ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{spe
 
 The launch file loads the servo configuration and model joint limits at
 startup. Requested speed is checked against planned joint movements before
-the command is accepted. Actual walking and turning in Gazebo still need
-verification.
+the command is accepted. Walking and turning have been verified in Gazebo
+at ±0.0004 m/s and ±0.008 rad/s. Actual speed and heading depend on contact
+with the ground.
 
 ## Control with `/cmd_vel`
 
