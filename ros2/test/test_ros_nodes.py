@@ -14,6 +14,7 @@ import yaml
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from catix_messages.msg import FootTargets, TwoDofLegState
 from catix_messages.srv import SetSpeed
+from geometry_msgs.msg import Twist
 from rclpy.executors import SingleThreadedExecutor
 from rosgraph_msgs.msg import Clock
 from std_srvs.srv import Trigger
@@ -118,11 +119,13 @@ class Session:
         assert response.message
         return response.message
 
-    def start(self):
+    def start(self, enable_cmd_vel=False):
         servo, limits = write_config(self.directory)
         launch_args = [
             'ros2', 'launch', 'catix_kinematics', 'locomotion.launch.py',
             'use_sim_time:=true']
+        if enable_cmd_vel:
+            launch_args.append('enable_cmd_vel:=true')
         if self.with_servo:
             servo = Path(get_package_share_directory('servo_node')) / 'config' / 'servos.yaml'
             try:
@@ -142,6 +145,11 @@ class Session:
                   and self.node.count_publishers('/servo_control/joint_trajectory') == 1
                   and {('kinematics', '/'), ('locomotion', '/')}.issubset(self.node.get_node_names_and_namespaces()),
                   'ROS nodes or DDS endpoints unavailable', timeout=15.0)
+        if enable_cmd_vel:
+            self.wait(lambda: ('cmd_vel_adapter', '/') in self.node.get_node_names_and_namespaces()
+                      and self.clock.get_subscription_count() == 3, 'cmd_vel adapter unavailable')
+        else:
+            assert ('cmd_vel_adapter', '/') not in self.node.get_node_names_and_namespaces()
         if self.with_servo:
             self.wait(lambda: self.stand.service_is_ready()
                       and self.node.count_publishers('/simulation_joint_controller/joint_trajectory') == 1
@@ -306,6 +314,37 @@ def test_servo_stream(tmp_path):
             session.frame()
         stop_and_check(session)
         assert 'Rejected command:' not in (tmp_path / 'servo.log').read_text()
+    finally:
+        session.close()
+
+
+def test_cmd_vel_launch(tmp_path):
+    session = Session(tmp_path, False)
+    try:
+        session.start(enable_cmd_vel=True)
+        publisher = session.node.create_publisher(Twist, '/cmd_vel', 1)
+        session.wait(lambda: publisher.get_subscription_count() == 1, 'cmd_vel subscription unavailable')
+        # Ensure the adapter has received the nonzero ROS clock before its first command.
+        for _ in range(3):
+            assert session.frame(required=False) is None
+        message = Twist()
+        message.linear.x = 0.0004
+        publisher.publish(message)
+        session.quiet(0.15)
+        for _ in range(12):
+            session.frame()
+            publisher.publish(message)
+            session.quiet(0.01)
+        last = None
+        for index in range(250):
+            frame = session.frame(required=index < 190)
+            if frame is None:
+                break
+            last = frame
+        else:
+            pytest.fail('cmd_vel timeout did not stop locomotion')
+        assert last == pytest.approx(STAND, abs=0.001)
+        assert session.frame(required=False) is None
     finally:
         session.close()
 

@@ -4,6 +4,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, Shutdown
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -44,12 +45,16 @@ def _start(context):
              on_exit=[Shutdown(reason='kinematics node exited')]),
         Node(package='catix_kinematics', executable='locomotion_node', parameters=[common, locomotion], output='screen',
              on_exit=[Shutdown(reason='locomotion node exited')]),
+        Node(package='catix_kinematics', executable='cmd_vel_adapter',
+             parameters=[{'use_sim_time': common['use_sim_time']}], output='screen',
+             condition=IfCondition(LaunchConfiguration('enable_cmd_vel'))),
     ]
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('enable_cmd_vel', default_value='false'),
         DeclareLaunchArgument('servo_config', default_value='', description='Override the installed servo configuration.'),
         DeclareLaunchArgument('joint_limits', default_value='', description='Override the installed model joint limits.'),
         OpaqueFunction(function=_start),

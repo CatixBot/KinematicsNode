@@ -5,6 +5,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(catix_messages REQUIRED)
 find_package(trajectory_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
 add_library(leg_kinematics STATIC src/Kinematics.cpp)
 target_compile_features(leg_kinematics PUBLIC cxx_std_17)
@@ -23,8 +24,12 @@ add_executable(locomotion_node src/nodes/LocomotionNode.cpp src/nodes/JointConfi
 target_link_libraries(locomotion_node crawl_gait)
 ament_target_dependencies(locomotion_node rclcpp catix_messages)
 
+add_executable(cmd_vel_adapter src/nodes/CmdVelAdapter.cpp)
+target_compile_features(cmd_vel_adapter PRIVATE cxx_std_17)
+ament_target_dependencies(cmd_vel_adapter rclcpp catix_messages geometry_msgs)
+
 install(TARGETS leg_kinematics crawl_gait ARCHIVE DESTINATION lib)
-install(TARGETS kinematics_node locomotion_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS kinematics_node locomotion_node cmd_vel_adapter DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
@@ -47,6 +52,7 @@ if(BUILD_TESTING)
 
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(ros_nodes test/test_ros_nodes.py TIMEOUT 120)
+  ament_add_pytest_test(cmd_vel_adapter_test test/test_cmd_vel_adapter.py TIMEOUT 90)
 endif()
 
 ament_package()

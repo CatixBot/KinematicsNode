@@ -33,6 +33,26 @@ startup. Requested speed is checked against planned joint movements before
 the command is accepted. Actual walking and turning in Gazebo still need
 verification.
 
+## Control with `/cmd_vel`
+
+To use a ROS velocity publisher, enable the adapter when launching locomotion.
+
+```bash
+ros2 launch catix_kinematics locomotion.launch.py enable_cmd_vel:=true
+```
+
+Publish either `linear.x` (m/s) or `angular.z` (rad/s) in `geometry_msgs/msg/Twist`.
+The adapter calls the corresponding speed service. It requests a stop if
+the command is zero, unsupported, or no new Twist arrives within 0.5 seconds
+of ROS time. A continuous publisher can use 10 Hz, for example:
+
+```bash
+ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0004}}'
+```
+
+Press `Ctrl+C` to stop publishing. Keep the adapter running so it can request
+the stop. For direct service control, use the default launch without the adapter.
+
 ## ROS 2 kinematics library
 
 The `catix_kinematics` package in `ros2/` implements forward and inverse
