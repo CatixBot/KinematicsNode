@@ -203,4 +203,11 @@ namespace catix_kinematics
     {
         return footSectors;
     }
+
+    std::array<double, 4> Kinematics::footLateralPositions()
+    {
+        // Half-width between the midpoints of the foot contact edges in the STL.
+        constexpr double lateralOffset = 0.0445;
+        return {lateralOffset, -lateralOffset, -lateralOffset, lateralOffset};
+    }
 }

@@ -42,6 +42,9 @@ namespace catix_kinematics
         std::optional<FootTargets> forward(const JointAngles& angles, std::string& reason) const;
         std::optional<JointAngles> inverse(const FootTargets& targets, std::string& reason) const;
 
+        // Lateral coordinates of the selected foot points relative to the body, in meters.
+        static std::array<double, 4> footLateralPositions();
+
         // Conservative bounds of the workspace on the knee branch used in stand.
         const FootSectors& sectors() const;
 

@@ -233,4 +233,9 @@ namespace catix_kinematics
     {
         return state == State::Standing;
     }
+
+    bool CrawlGait::isStopping() const
+    {
+        return state == State::Stopping;
+    }
 }

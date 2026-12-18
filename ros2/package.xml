@@ -2,10 +2,22 @@
 <package format="3">
   <name>catix_kinematics</name>
   <version>0.1.0</version>
-  <description>Kinematics for the four CatixBot legs.</description>
+  <description>Kinematics and open-loop locomotion for CatixBot.</description>
   <maintainer email="bot.catix@gmail.com">catix</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>catix_messages</depend>
+  <depend>trajectory_msgs</depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>servo_node</exec_depend>
+  <exec_depend>catixbot_description</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>rosgraph_msgs</test_depend>
+  <test_depend>std_srvs</test_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

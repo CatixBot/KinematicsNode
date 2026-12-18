@@ -38,6 +38,7 @@ namespace catix_kinematics
         bool setSpeed(const SpeedCommand& command, double now, std::string& reason);
         FootTargets update(double now);
         bool isStanding() const;
+        bool isStopping() const;
 
     private:
         enum class State { Standing, Moving, Stopping };
