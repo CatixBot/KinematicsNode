@@ -22,3 +22,17 @@ g++ -std=c++17 -Iros2/include ros2/src/Kinematics.cpp \
   ros2/test/kinematics/test_kinematics.cpp -o /tmp/catix-kinematics-test
 /tmp/catix-kinematics-test
 ```
+
+## Crawl gait generator
+
+The [CrawlGait](ros2/include/catix_kinematics/CrawlGait.h) library generates
+four synchronized foot targets from a standing pose, a linear or angular
+speed command and the caller's clock. It lifts one foot at a time and
+returns to the standing pose on a stop command. Run its standalone test
+from this repository.
+
+```bash
+g++ -std=c++17 -Iros2/include ros2/src/gait/CrawlGait.cpp \
+  ros2/test/gait/test_crawl_gait.cpp -o /tmp/catix-crawl-test
+/tmp/catix-crawl-test
+```
