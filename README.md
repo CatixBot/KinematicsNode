@@ -66,6 +66,26 @@ ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0004}}'
 Press `Ctrl+C` to stop publishing. Keep the adapter running so it can request
 the stop. For direct service control, use the default launch without the adapter.
 
+### Keyboard control
+
+The [getting started guide](https://github.com/CatixBot/getting-started-guide#keyboard-controls)
+explains keyboard operation. For a manually launched locomotion stack with the
+adapter enabled, run this from `docker-compose` in a separate terminal.
+
+```bash
+./run.sh client ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+  --ros-args -p speed:=0.0004 -p turn:=0.008
+```
+
+The keyboard tool displays speeds rounded to two decimal places. Hold one
+movement key with keyboard repeat enabled. Releasing it triggers the adapter's
+0.5-second timeout. The stop may take up to 29 seconds including settling in
+Gazebo. Leave locomotion and the adapter running until the robot has stopped.
+On the Raspberry Pi, `./run.sh robot --locomotion` starts the servo,
+kinematics, locomotion and adapter nodes together with `use_sim_time:=false`.
+Follow the [hardware workflow](https://github.com/CatixBot/getting-started-guide#start-locomotion)
+to use the workstation keyboard as the velocity publisher.
+
 ## ROS 2 kinematics library
 
 The `catix_kinematics` package in `ros2/` implements forward and inverse
