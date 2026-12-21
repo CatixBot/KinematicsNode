@@ -35,7 +35,7 @@ def _start(context):
         }
         locomotion = {
             'standing_pose': [float(angle) for angle in standing_pose],
-            'max_velocity': float(servo['max_velocity']),
+            'command_interval': ParameterValue(LaunchConfiguration('command_interval'), value_type=float),
         }
     except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as error:
         raise RuntimeError(f'Invalid locomotion configuration ({servo_path}, {limits_path}): {error}') from error
@@ -55,6 +55,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('enable_cmd_vel', default_value='false'),
+        DeclareLaunchArgument('command_interval', default_value='0.02', description='Time between foot targets in seconds.'),
         DeclareLaunchArgument('servo_config', default_value='', description='Override the installed servo configuration.'),
         DeclareLaunchArgument('joint_limits', default_value='', description='Override the installed model joint limits.'),
         OpaqueFunction(function=_start),

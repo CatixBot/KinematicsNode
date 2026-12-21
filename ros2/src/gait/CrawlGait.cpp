@@ -10,9 +10,12 @@ namespace catix_kinematics
     {
         constexpr double pi = 3.14159265358979323846;
         constexpr double quarterCycle = 0.25;
+        constexpr double halfCycle = 0.5;
+        constexpr double liftFraction = 0.2; // first and last fifth of diagonal swing
         // Indices are front left, front right, rear right, rear left.
         // The ranks give the forward swing order 3, 0, 2, 1.
         constexpr std::array<std::size_t, 4> swingRank = {1, 3, 2, 0};
+        constexpr std::array<std::size_t, 4> diagonalRank = {0, 1, 0, 1};
 
         double smoothstep(double fraction)
         {
@@ -23,6 +26,11 @@ namespace catix_kinematics
         double wrapPhase(double value)
         {
             return value - std::floor(value);
+        }
+
+        double transferProgress(double swingPhase)
+        {
+            return smoothstep((swingPhase - liftFraction) / (1.0 - 2.0 * liftFraction));
         }
 
         bool sameCommand(const SpeedCommand& first, const SpeedCommand& second)
@@ -36,9 +44,10 @@ namespace catix_kinematics
         : standingPose(standingPose), footY(footY), config(config)
     {
         if (!std::isfinite(config.cycleDuration) || config.cycleDuration <= 0.0 ||
-            !std::isfinite(config.dutyFactor) || config.dutyFactor < 0.75 || config.dutyFactor >= 1.0 ||
+            !std::isfinite(config.dutyFactor) || config.dutyFactor < 1.0 - phaseInterval() || config.dutyFactor >= 1.0 ||
             !std::isfinite(config.maxStepLength) || config.maxStepLength <= 0.0 ||
-            !std::isfinite(config.maxStepHeight) || config.maxStepHeight < 0.0 || config.stopRampQuarters == 0)
+            !std::isfinite(config.maxStepHeight) || config.maxStepHeight < 0.0 || config.stopRampQuarters == 0 ||
+            (config.diagonal && config.stopRampQuarters % 2 != 0))
             throw std::invalid_argument("invalid crawl configuration");
 
         for (std::size_t leg = 0; leg < standingPose.size(); ++leg)
@@ -107,12 +116,18 @@ namespace catix_kinematics
         return wrapPhase((now - cycleStart) / config.cycleDuration);
     }
 
+    double CrawlGait::phaseInterval() const
+    {
+        return config.diagonal ? halfCycle : quarterCycle;
+    }
+
     double CrawlGait::remainingSwingTime(double now) const
     {
         const double swing = 1.0 - config.dutyFactor;
-        const double halfGap = (quarterCycle - swing) / 2.0;
-        const double withinQuarter = std::fmod(phase(now) + quarterCycle - halfGap, quarterCycle);
-        return std::max(0.0, swing - withinQuarter) * config.cycleDuration;
+        const double interval = phaseInterval();
+        const double halfGap = (interval - swing) / 2.0;
+        const double withinInterval = std::fmod(phase(now) + interval - halfGap, interval);
+        return std::max(0.0, swing - withinInterval) * config.cycleDuration;
     }
 
     void CrawlGait::beginMotion(const SpeedCommand& command, double now)
@@ -184,6 +199,36 @@ namespace catix_kinematics
         return true;
     }
 
+    CrawlGait::CartesianFoot CrawlGait::crawlOffset(double legPhase, double step) const
+    {
+        const double swing = 1.0 - config.dutyFactor;
+        if (legPhase < swing)
+        {
+            const double u = legPhase / swing;
+            const double sine = std::sin(pi * u);
+            const double amplitude = std::abs(step) / config.maxStepLength;
+            return {step * (smoothstep(u) - 0.5), config.maxStepHeight * amplitude * sine * sine};
+        }
+        const double u = (legPhase - swing) / config.dutyFactor;
+        return {step * (0.5 - u), 0.0};
+    }
+
+    CrawlGait::CartesianFoot CrawlGait::diagonalOffset(double legPhase, double step) const
+    {
+        const double swing = 1.0 - config.dutyFactor;
+        if (legPhase < swing)
+        {
+            const double u = legPhase / swing;
+            const double amplitude = std::abs(step) / config.maxStepLength;
+            const double lift = smoothstep(u / liftFraction) * smoothstep((1.0 - u) / liftFraction);
+            return {step * (transferProgress(u) - 0.5), config.maxStepHeight * amplitude * lift};
+        }
+
+        // Push only after the other diagonal has lifted and before it lands.
+        const double otherSwingPhase = (legPhase - halfCycle) / swing;
+        return {step * (0.5 - transferProgress(otherSwingPhase)), 0.0};
+    }
+
     FootTargets CrawlGait::update(double now)
     {
         if (!validTime(now))
@@ -197,33 +242,21 @@ namespace catix_kinematics
             return standingPose;
 
         const double swing = 1.0 - config.dutyFactor;
-        const double halfGap = (quarterCycle - swing) / 2.0;
+        const double interval = phaseInterval();
+        const double halfGap = (interval - swing) / 2.0;
         const double cyclePhase = phase(now);
+        const auto& ranks = config.diagonal ? diagonalRank : swingRank;
+        const unsigned lastRank = config.diagonal ? 1 : 3;
         FootTargets targets{};
         for (std::size_t leg = 0; leg < targets.size(); ++leg)
         {
-            const auto rank = activeCommand.speed > 0.0 ? swingRank[leg] : 3 - swingRank[leg];
-            const double legPhase = wrapPhase(cyclePhase - halfGap - rank * quarterCycle);
+            const auto rank = activeCommand.speed > 0.0 ? ranks[leg] : lastRank - ranks[leg];
+            const double legPhase = wrapPhase(cyclePhase - halfGap - rank * interval);
             const double step = std::clamp(stride({activeCommand.mode, speed}, leg),
                 -config.maxStepLength, config.maxStepLength);
-            double x;
-            double lift = 0.0;
-            if (legPhase < swing)
-            {
-                const double u = legPhase / swing;
-                x = step * (smoothstep(u) - 0.5);
-                const double sine = std::sin(pi * u);
-                const double amplitude = std::abs(step) / config.maxStepLength;
-                lift = config.maxStepHeight * amplitude * sine * sine;
-            }
-            else
-            {
-                const double u = (legPhase - swing) / config.dutyFactor;
-                x = step * (0.5 - u);
-            }
-
-            x += standingFeet[leg].x;
-            const double z = standingFeet[leg].z + lift;
+            const auto offset = config.diagonal ? diagonalOffset(legPhase, step) : crawlOffset(legPhase, step);
+            const double x = standingFeet[leg].x + offset.x;
+            const double z = standingFeet[leg].z + offset.z;
             targets[leg] = {std::hypot(x, z), std::atan2(x, -z)};
         }
         return targets;
@@ -237,5 +270,15 @@ namespace catix_kinematics
     bool CrawlGait::isStopping() const
     {
         return state == State::Stopping;
+    }
+
+    double CrawlGait::cycleDuration() const
+    {
+        return config.cycleDuration;
+    }
+
+    double CrawlGait::stepLengthLimit() const
+    {
+        return config.maxStepLength;
     }
 }

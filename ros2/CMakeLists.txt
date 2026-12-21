@@ -22,7 +22,7 @@ ament_target_dependencies(kinematics_node rclcpp catix_messages trajectory_msgs)
 
 add_executable(locomotion_node src/nodes/LocomotionNode.cpp src/nodes/JointConfiguration.cpp)
 target_link_libraries(locomotion_node crawl_gait)
-ament_target_dependencies(locomotion_node rclcpp catix_messages)
+ament_target_dependencies(locomotion_node rclcpp catix_messages trajectory_msgs)
 
 add_executable(cmd_vel_adapter src/nodes/CmdVelAdapter.cpp)
 target_compile_features(cmd_vel_adapter PRIVATE cxx_std_17)

@@ -49,6 +49,7 @@ namespace catix_kinematics
 
         void receive(const geometry_msgs::msg::Twist& message)
         {
+            expireCommand();
             lastTwist = now();
             const auto& linear = message.linear;
             const auto& angular = message.angular;
@@ -63,6 +64,10 @@ namespace catix_kinematics
             {
                 desired = angular.z != 0.0 ? Command{true, angular.z} : Command{false, linear.x};
             }
+            if (rejected && desired == rejected)
+                desired = Command{};
+            else
+                rejected.reset();
             dispatch();
         }
 
@@ -75,11 +80,15 @@ namespace catix_kinematics
 
         void expireCommand()
         {
-            if (desired && desired->speed != 0.0 && lastTwist)
+            if (lastTwist)
             {
                 const auto elapsed = now() - *lastTwist;
                 if (elapsed.nanoseconds() < 0 || elapsed.seconds() >= 0.5)
-                    desired = Command{};
+                {
+                    if (desired && desired->speed != 0.0)
+                        desired = Command{};
+                    rejected.reset();
+                }
             }
         }
 
@@ -136,6 +145,8 @@ namespace catix_kinematics
             if (!response->success)
             {
                 RCLCPP_WARN(get_logger(), "Locomotion rejected speed: %s", response->message.c_str());
+                if (command.speed != 0.0)
+                    rejected = command;
                 requireStop();
                 return;
             }
@@ -152,6 +163,7 @@ namespace catix_kinematics
         std::optional<rclcpp::Time> lastTwist;
         std::optional<Command> desired;
         std::optional<Command> applied;
+        std::optional<Command> rejected;
         std::optional<PendingRequest> pending;
         bool recoveryStop = false;
     };

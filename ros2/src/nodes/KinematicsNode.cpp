@@ -21,9 +21,9 @@ namespace catix_kinematics
         {
             const auto& duration = message.duration;
             if (duration.sec < 0 || duration.nanosec >= 1000000000U ||
-                (duration.sec == 0 && duration.nanosec < 20000000U))
+                (duration.sec == 0 && duration.nanosec == 0U))
             {
-                RCLCPP_WARN(get_logger(), "Rejected foot targets: duration must be at least 20 ms");
+                RCLCPP_WARN(get_logger(), "Rejected foot targets: duration must be positive");
                 return;
             }
 

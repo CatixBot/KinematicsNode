@@ -164,6 +164,17 @@ def test_cmd_vel_adapter(tmp_path):
         session.tick(100)
         expected.append((False, 0.0))
         session.expect(expected)
+        for _ in range(5):
+            session.twist(angular=0.008)
+            session.tick(100)
+        session.expect(expected)
+        session.twist()
+        session.twist(angular=0.008)
+        expected.append((True, 0.008))
+        session.expect(expected)
+        session.twist()
+        expected.append((False, 0.0))
+        session.expect(expected)
 
         # After loss of the service, an outdated move must not run on reconnect.
         session.node.destroy_service(session.services[1])

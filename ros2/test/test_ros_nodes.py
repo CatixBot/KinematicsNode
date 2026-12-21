@@ -13,7 +13,7 @@ import rclpy
 import yaml
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from catix_messages.msg import FootTargets, TwoDofLegState
-from catix_messages.srv import SetSpeed
+from catix_messages.srv import CheckTrajectory, SetSpeed
 from geometry_msgs.msg import Twist
 from rclpy.executors import SingleThreadedExecutor
 from rosgraph_msgs.msg import Clock
@@ -34,7 +34,7 @@ def write_config(directory):
     servo = directory / 'servos.yaml'
     limits = directory / 'joint_limits.yaml'
     servo.write_text(yaml.safe_dump({'servo_node': {'ros__parameters': {
-        'joints': JOINTS, 'standing_pose': STAND, 'standing_pose_duration': 16.0,
+        'joints': JOINTS, 'standing_pose': STAND,
         'max_velocity': 0.1, 'backend': 'simulation'}}}))
     bounds = {}
     for index, name in enumerate(JOINTS):
@@ -46,9 +46,11 @@ def write_config(directory):
 
 
 class Session:
-    def __init__(self, directory, with_servo):
+    def __init__(self, directory, with_servo, interval_ns=100_000_000, velocity=0.1):
         self.directory = directory
         self.with_servo = with_servo
+        self.interval_ns = interval_ns
+        self.velocity = velocity
         self.processes = []
         self.logs = []
         self.foot_messages = []
@@ -76,6 +78,20 @@ class Session:
         self.linear = self.node.create_client(SetSpeed, '/locomotion/set_linear_speed')
         self.angular = self.node.create_client(SetSpeed, '/locomotion/set_angular_speed')
         self.stand = self.node.create_client(Trigger, '/servo_node/stand') if with_servo else None
+        self.timing_client = self.node.create_client(CheckTrajectory, '/servo_node/check_trajectory')
+        if not with_servo:
+            self.timing_service = self.node.create_service(CheckTrajectory, '/servo_node/check_trajectory', self.check_timing)
+
+    def check_timing(self, request, response):
+        scale = 0.0
+        for previous, point in zip(request.trajectory.points, request.trajectory.points[1:]):
+            previous_time = previous.time_from_start.sec + previous.time_from_start.nanosec * 1e-9
+            time = point.time_from_start.sec + point.time_from_start.nanosec * 1e-9
+            required = max(0.02, max(abs(b - a) for a, b in zip(previous.positions, point.positions)) / self.velocity)
+            scale = max(scale, required / (time - previous_time))
+        response.success = True
+        response.minimum_time_scale = scale
+        return response
 
     def start_process(self, name, arguments):
         path = self.directory / f'{name}.log'
@@ -124,6 +140,8 @@ class Session:
         launch_args = [
             'ros2', 'launch', 'catix_kinematics', 'locomotion.launch.py',
             'use_sim_time:=true']
+        if self.interval_ns != 20_000_000:
+            launch_args.append(f'command_interval:={self.interval_ns / 1e9}')
         if enable_cmd_vel:
             launch_args.append('enable_cmd_vel:=true')
         if self.with_servo:
@@ -137,8 +155,10 @@ class Session:
         self.start_process('locomotion', launch_args)
         if self.with_servo:
             self.start_process('servo', ['ros2', 'run', 'servo_node', 'ServoNode', '--ros-args',
-                                        '--params-file', str(servo), '-p', 'use_sim_time:=true'])
+                                        '--params-file', str(servo), '-p', 'use_sim_time:=true',
+                                        '-p', f'max_velocity:={self.velocity}'])
         self.wait(lambda: self.linear.service_is_ready() and self.angular.service_is_ready()
+                  and self.timing_client.service_is_ready()
                   and self.input.get_subscription_count() >= 2
                   and self.clock.get_subscription_count() >= (3 if self.with_servo else 2)
                   and self.node.count_publishers('/kinematics/foot_targets') == 2
@@ -163,27 +183,34 @@ class Session:
             assert response.success, response.message
             self.wait(lambda: len(self.forwarded) == 1, 'standing trajectory missing')
             # Complete the planned standing trajectory before starting locomotion.
-            self.send_clock(17_000_000_000)
+            duration = self.forwarded[-1].points[-1].time_from_start
+            duration_ns = duration.sec * 1_000_000_000 + duration.nanosec
+            # Start the controlled-clock gait on the next timer boundary.
+            self.send_clock((duration_ns // self.interval_ns + 1) * self.interval_ns)
             self.quiet(0.1)
         assert not self.foot_messages
         for name in ('kinematics', 'locomotion'):
             assert '/joint_states' not in dict(self.node.get_subscriber_names_and_types_by_node(name, '/'))
 
-    def frame(self, advance_ns=100_000_000, required=True):
+    def frame(self, advance_ns=None, required=True):
+        if advance_ns is None:
+            advance_ns = self.interval_ns
         before = len(self.trajectories)
         foot_before = len(self.foot_messages)
         forwarded_before = len(self.forwarded)
-        if self.with_servo and advance_ns >= 90_000_000:
+        if self.with_servo and advance_ns >= 0.9 * self.interval_ns:
             # Gazebo updates /clock between trajectory commands. Give the
             # servo node a recent clock sample even if the command arrives
             # before its callback for the final tick.
-            intermediate = 89_000_000
+            intermediate = int(0.89 * self.interval_ns)
             self.send_clock(intermediate)
             self.quiet(0.01)
             advance_ns -= intermediate
         self.send_clock(advance_ns)
         if not required:
-            self.quiet()
+            deadline = time.monotonic() + 0.035
+            while len(self.trajectories) == before and time.monotonic() < deadline:
+                self.executor.spin_once(timeout_sec=0.005)
             if len(self.trajectories) == before:
                 return None
         self.wait(lambda: len(self.trajectories) > before and len(self.foot_messages) > foot_before,
@@ -197,12 +224,12 @@ class Session:
         point = trajectory.points[0]
         assert len(point.positions) == 8
         assert point.time_from_start.sec == 0
-        assert point.time_from_start.nanosec == 100_000_000
+        assert point.time_from_start.nanosec == self.interval_ns
         angles = list(point.positions)
         self.max_joint_delta = max(self.max_joint_delta,
                                    max(abs(a - b) for a, b in zip(angles, self.previous_angles)))
         self.previous_angles = angles
-        assert self.max_joint_delta <= 0.0085 + 1e-9
+        assert self.max_joint_delta <= self.velocity * self.interval_ns / 1e9 + 1e-9
         if self.with_servo:
             self.wait(lambda: len(self.forwarded) > forwarded_before,
                       f'servo node did not forward target {len(self.trajectories)} at {self.clock_ns / 1e9}s: {angles}')
@@ -246,7 +273,7 @@ def test_kinematics_and_locomotion(tmp_path):
         invalid = [foot_message() for _ in range(5)]
         invalid[0].legs[2].leg_index = 1
         invalid[1].legs[3].leg_index = 4
-        invalid[2].duration.nanosec = 19_000_000
+        invalid[2].duration.nanosec = 0
         invalid[3].legs[0].radial_coordinate = 1.0
         invalid[4].legs[1].angular_coordinate = float('nan')
         for message in invalid:
@@ -255,7 +282,7 @@ def test_kinematics_and_locomotion(tmp_path):
             assert len(session.trajectories) == 1
         session.speed(session.linear, float('nan'), False)
         session.speed(session.angular, 1.0, False)
-        session.speed(session.linear, 0.0005, False)  # exceeds reserved joint speed
+        session.speed(session.linear, 0.001, False)  # exceeds joint speed
         assert session.frame(required=False) is None
 
         session.speed(session.linear, 0.0004)
@@ -281,11 +308,11 @@ def test_kinematics_and_locomotion(tmp_path):
         session.close()
 
 
-def stop_and_check(session):
+def stop_and_check(session, max_samples=245):
     session.speed(session.linear, 0.0)
     last = None
-    for index in range(245):
-        frame = session.frame(required=index < 190)
+    for _ in range(max_samples):
+        frame = session.frame(required=False)
         if frame is None:
             break
         last = frame
@@ -322,6 +349,31 @@ def test_servo_stream(tmp_path):
         for _ in range(450):
             session.frame()
         stop_and_check(session)
+        assert 'Rejected command:' not in (tmp_path / 'servo.log').read_text()
+    finally:
+        session.close()
+
+
+def test_default_interval(tmp_path):
+    try:
+        get_package_share_directory('servo_node')
+    except PackageNotFoundError:
+        pytest.skip('servo_node is tested in the simulation integration workspace')
+
+    session = Session(tmp_path, True, interval_ns=20_000_000, velocity=10.0)
+    try:
+        session.start()
+        for client, speed, frames, stop_samples in (
+                (session.linear, 0.01, 100, 66),
+                (session.linear, -0.01, 100, 66),
+                (session.linear, 0.08, 100, 32),
+                (session.linear, -0.08, 100, 32),
+                (session.angular, 0.08, 250, 180),
+                (session.angular, -0.08, 250, 180)):
+            session.speed(client, speed)
+            for _ in range(frames):
+                session.frame()
+            stop_and_check(session, max_samples=stop_samples)
         assert 'Rejected command:' not in (tmp_path / 'servo.log').read_text()
     finally:
         session.close()

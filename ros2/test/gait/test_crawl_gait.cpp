@@ -332,6 +332,41 @@ namespace
         setSpeed(reference, angular, 1.0);
         expectPose(gait.update(2.0), reference.update(2.0));
     }
+
+    void testDiagonalTurn(double speed)
+    {
+        CrawlConfig config;
+        config.diagonal = true;
+        config.dutyFactor = 0.6;
+        config.maxStepHeight = 0.004;
+        config.stopRampQuarters = 2;
+        CrawlGait gait(standingPose, footY, config);
+        setSpeed(gait, {MotionMode::Angular, speed}, 0.0);
+        constexpr std::array<double, 5> times = {0.0, 0.2, 0.5, 0.8, 1.0};
+        constexpr std::array<double, 5> progress = {0.0, 0.0, 0.5, 1.0, 1.0};
+        constexpr std::array<double, 5> lifted = {0.0, 1.0, 1.0, 1.0, 0.0};
+        const double swingDuration = period * (1.0 - config.dutyFactor);
+        for (std::size_t pair = 0; pair < 2; ++pair)
+        {
+            const double start = period + (period / 2.0 - swingDuration) / 2.0 + pair * period / 2.0;
+            const std::size_t swingingPair = speed > 0.0 ? pair : 1 - pair;
+            for (std::size_t sample = 0; sample < times.size(); ++sample)
+            {
+                const auto targets = gait.update(start + times[sample] * swingDuration);
+                for (std::size_t leg = 0; leg < targets.size(); ++leg)
+                {
+                    const auto foot = cartesian(targets[leg]);
+                    const auto stand = cartesian(standingPose[leg]);
+                    const bool swinging = leg % 2 == swingingPair;
+                    const double step = -speed * footY[leg] * period * config.dutyFactor;
+                    const double x = step * (progress[sample] - 0.5);
+                    const double height = config.maxStepHeight * std::abs(step) / config.maxStepLength;
+                    expectNear(foot.x, stand.x + (swinging ? x : -x), "diagonal stroke");
+                    expectNear(foot.z, stand.z + (swinging ? height * lifted[sample] : 0.0), "diagonal lift");
+                }
+            }
+        }
+    }
 }
 
 int main()
@@ -349,6 +384,8 @@ int main()
         testSwitch({MotionMode::Linear, maximumLinearSpeed}, {MotionMode::Angular, 0.01}, true);
         testInvalidInputs();
         testImmediateCommands();
+        testDiagonalTurn(0.008);
+        testDiagonalTurn(-0.008);
         std::cout << "Crawl tests passed. Maximum measured stop time: " << stopTime << " s.\n";
         return 0;
     }

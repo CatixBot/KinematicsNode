@@ -1,57 +1,84 @@
 # Kinematics node
 
-ROS 2 package `catix_kinematics` in `ros2/` contains the kinematics and
-open-loop locomotion nodes for CatixBot.
-Servo indices follow the [clockwise order](https://github.com/CatixBot/node-servo-control#servo-order),
-with the upper joint first in each leg. No joint feedback is consumed.
+ROS 2 package `catix_kinematics` in `ros2/` contains two nodes for moving CatixBot.
+Locomotion calculates where each foot should go, and kinematics converts those
+positions into angles for all eight joints. The servo node then executes the
+movement. Both nodes use commanded positions without joint feedback.
 
 ## Run locomotion
 
-In a sourced ROS 2 workspace containing `catix_kinematics`, `servo_node`
-and `catixbot_description`, start Gazebo and call the servo node's `stand`
-service. Wait for the robot to reach the standing pose, then launch both nodes
-in the same ROS domain.
+For keyboard control, follow the [getting started guide](https://github.com/CatixBot/getting-started-guide#run-the-simulation).
+To send speed commands directly, build the package and start Gazebo from the
+`docker-compose` directory:
 
 ```bash
-ros2 launch catix_kinematics locomotion.launch.py
+./run.sh dev colcon build --packages-up-to catix_kinematics
+./run.sh sim
 ```
 
-Locomotion sends coordinated foot targets to the kinematics node, which
-publishes a single eight-joint trajectory to the servo node. The linear and
-angular speed services accept signed values in m/s and rad/s respectively.
-Positive linear speed moves forward. Positive angular speed turns left
-when viewed from above. Negative speeds reverse these directions.
-A new speed command replaces the previous mode. A zero speed completes the
-stop and returns the robot to its standing pose.
-Before turning, the robot moves its feet closer together. With the default
-servo settings this takes about 15 seconds. The gait then accelerates over
-one 20-second cycle.
-
-Try one speed command at a time from the standing pose. Let the robot complete
-the stop before starting another movement.
+Use the [standing pose service](https://github.com/CatixBot/node-servo-control#standing-pose)
+in a second terminal and wait for the robot to stand. Then start the kinematics
+and locomotion nodes in that terminal:
 
 ```bash
-ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0004}'
-ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: -0.0004}'
-ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: 0.008}'
-ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: -0.008}'
-ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0}'
+./run.sh dev ros2 launch catix_kinematics locomotion.launch.py
 ```
 
-The launch file loads the servo configuration and model joint limits at
-startup. Requested speed is checked against planned joint movements before
-the command is accepted. Walking and turning have been verified in Gazebo
-at ±0.0004 m/s and ±0.008 rad/s. Actual speed and heading depend on contact
-with the ground. The heading can change during either pose transition.
-Observe three full gait cycles after acceleration to check the turning direction.
-Allow up to 29 seconds for the stop and settling in Gazebo.
+The linear and angular speed services take speeds in m/s and rad/s respectively.
+Positive linear speed moves forward, positive angular speed turns left, and
+negative speeds reverse direction. Calling either service replaces the previous
+movement. A zero speed returns the robot to its standing pose.
+
+Try one command at a time in a third terminal in `docker-compose`. Wait for
+the robot to finish stopping before starting another movement.
+
+```bash
+./run.sh client ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.05}'
+./run.sh client ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: -0.05}'
+./run.sh client ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: 0.2}'
+./run.sh client ros2 service call /locomotion/set_angular_speed catix_messages/srv/SetSpeed '{speed: -0.2}'
+./run.sh client ros2 service call /locomotion/set_linear_speed catix_messages/srv/SetSpeed '{speed: 0.0}'
+```
+
+## How the robot moves
+
+For walking, the robot lifts one foot at a time. The maximum step length grows
+from 8 mm to 32 mm as the requested speed increases. For turning, the two diagonal
+pairs alternate. One pair lifts while the other pushes in opposite directions
+on each side. The robot accelerates over its first gait cycle and returns to
+the standing pose when stopped.
+
+Locomotion checks the planned joint movements with the servo node before
+accepting a speed command. The [servo profile](https://github.com/CatixBot/node-servo-control#servo-profile)
+and the hardware calibration determine whether the movement is feasible.
+Locomotion can shorten the step cycle to fit the requested speed and the
+servo capabilities.
+
+Actual speed and heading depend on contact with the ground.
+
+<details>
+<summary>Gait settings</summary>
+
+The launch file loads the standing pose and model joint limits at startup.
+The linear crawl spends 80% of its cycle with each foot on the ground, with a
+maximum cycle period of 20 seconds. At speeds up to 10 mm/s the step length is
+limited to 8 mm, increasing to 32 mm at 40 mm/s. The turning gait lifts a
+diagonal pair by up to 4 mm, scaled to its step length. All four feet are on
+the ground for part of the turning cycle.
+
+Foot targets are sent every 20 ms by default (50 Hz). The gait period is
+calculated from the requested speed and step length. Set the `command_interval`
+launch argument in seconds to change the interval between commands.
+
+</details>
 
 ## Control with `/cmd_vel`
 
-To use a ROS velocity publisher, enable the adapter when launching locomotion.
+To send velocity commands from another ROS node, stop the manual locomotion
+launch and start it again with the velocity adapter enabled:
 
 ```bash
-ros2 launch catix_kinematics locomotion.launch.py enable_cmd_vel:=true
+./run.sh dev ros2 launch catix_kinematics locomotion.launch.py enable_cmd_vel:=true
 ```
 
 Publish either `linear.x` (m/s) or `angular.z` (rad/s) in `geometry_msgs/msg/Twist`.
@@ -60,7 +87,7 @@ the command is zero, unsupported, or no new Twist arrives within 0.5 seconds
 of ROS time. A continuous publisher can use 10 Hz, for example:
 
 ```bash
-ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.0004}}'
+./run.sh dev ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.05}}'
 ```
 
 Press `Ctrl+C` to stop publishing. Keep the adapter running so it can request
@@ -68,32 +95,24 @@ the stop. For direct service control, use the default launch without the adapter
 
 ### Keyboard control
 
-The [getting started guide](https://github.com/CatixBot/getting-started-guide#keyboard-controls)
-explains keyboard operation. For a manually launched locomotion stack with the
-adapter enabled, run this from `docker-compose` in a separate terminal.
+For a manually launched locomotion stack with the adapter enabled, run
+`./run.sh keyboard` from `docker-compose` in a separate terminal. See the
+[keyboard controls](https://github.com/CatixBot/getting-started-guide#keyboard-controls)
+for the keys and starting speeds.
 
-```bash
-./run.sh client ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-  --ros-args -p speed:=0.0004 -p turn:=0.008
-```
-
-The keyboard tool displays speeds rounded to two decimal places. Hold one
-movement key with keyboard repeat enabled. Releasing it triggers the adapter's
-0.5-second timeout. The stop may take up to 29 seconds including settling in
-Gazebo. Leave locomotion and the adapter running until the robot has stopped.
 On the Raspberry Pi, `./run.sh robot --locomotion` starts the servo,
-kinematics, locomotion and adapter nodes together with `use_sim_time:=false`.
+kinematics, locomotion and adapter nodes using the Pi's clock.
 Follow the [hardware workflow](https://github.com/CatixBot/getting-started-guide#start-locomotion)
 to use the workstation keyboard as the velocity publisher.
 
 ## ROS 2 kinematics library
 
-The `catix_kinematics` package in `ros2/` implements forward and inverse
-kinematics for the four legs. Joint angles use the URDF zero positions and
-the servo order above. Each foot target contains its distance from the hip
+The [kinematics library](ros2/include/catix_kinematics/Kinematics.h) converts foot
+positions to joint angles and vice versa. Joint angles use the model's zero
+positions and [servo order](https://github.com/CatixBot/node-servo-control#servo-order).
+Each foot target contains its distance from the hip
 in meters and its angle from vertical down in radians, positive forward.
 The library takes the joint limits as input and validates the complete pose.
-See [Kinematics.h](ros2/include/catix_kinematics/Kinematics.h) for the interface.
 
 Build the library and run its tests with a C++17 compiler from this repository.
 
@@ -107,9 +126,7 @@ g++ -std=c++17 -Iros2/include ros2/src/Kinematics.cpp \
 
 The [CrawlGait](ros2/include/catix_kinematics/CrawlGait.h) library generates
 four synchronized foot targets from a standing pose, a linear or angular
-speed command and the caller's clock. It lifts one foot at a time and
-returns to the standing pose on a stop command. Run its standalone test
-from this repository.
+speed command and the caller's clock. Run its standalone test from this repository.
 
 ```bash
 g++ -std=c++17 -Iros2/include ros2/src/gait/CrawlGait.cpp \

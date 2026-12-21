@@ -2,15 +2,28 @@
 
 #include "catix_kinematics/CrawlGait.h"
 
+#include <functional>
+#include <vector>
+
 namespace catix_kinematics
 {
+    struct TimedJointPose
+    {
+        JointAngles angles;
+        double duration; // seconds since previous point; zero for the initial pose
+    };
+
+    // Returns the minimum uniform time scale for a path, or a rejection reason.
+    using TrajectoryTiming = std::function<std::optional<double>(const std::vector<TimedJointPose>&, std::string&)>;
+
     // Plans a stream of foot targets at a fixed command interval, independently of ROS.
     class Locomotion
     {
     public:
-        static constexpr double commandInterval = 0.1;
+        static constexpr double defaultCommandInterval = 0.02;
 
-        Locomotion(const JointLimits& limits, const JointAngles& standingPose, double maxVelocity);
+        Locomotion(const JointLimits& limits, const JointAngles& standingPose, TrajectoryTiming timing,
+            double commandInterval = defaultCommandInterval);
 
         // Validates the requested motion and its transitions before accepting it.
         bool setSpeed(const SpeedCommand& command, std::string& reason);
@@ -19,29 +32,23 @@ namespace catix_kinematics
         std::optional<FootTargets> nextTargets();
 
     private:
-        enum class Phase { Standing, EnteringTurn, Moving, LeavingTurn };
-
         std::optional<CrawlGait> makeGait(const SpeedCommand& command, double now, std::string& reason) const;
         bool request(const SpeedCommand& command, std::string& reason);
-        bool startRequested(std::string& reason);
-        void beginTransition(Phase nextPhase);
-        std::optional<FootTargets> transitionTargets(std::string& reason);
         std::optional<FootTargets> step(std::string& reason);
-        bool preview(double duration, std::string& reason);
+        bool preview(double duration, std::vector<TimedJointPose>& path, std::string& reason);
+        std::optional<std::vector<TimedJointPose>> previewPlan(const SpeedCommand& command,
+            double previousPeriod, double newPeriod, std::string& reason) const;
 
         Kinematics kinematics;
         JointAngles standingPose;
-        JointAngles turningPose;
         std::optional<CrawlGait> gait;
         JointAngles lastAngles;
-        double maxVelocity;
+        TrajectoryTiming timing;
+        double commandInterval;
+        double cycleLimit = CrawlConfig{}.cycleDuration;
         double time = 0.0;
 
-        Phase phase = Phase::Standing;
         SpeedCommand activeCommand;
         SpeedCommand requestedCommand;
-        JointAngles transitionStart;
-        int transitionSteps = 0;
-        int transitionStep = 0;
     };
 }

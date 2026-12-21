@@ -25,6 +25,7 @@ namespace catix_kinematics
         double maxStepLength = 0.008;  // meters
         double maxStepHeight = 0.003;  // meters
         unsigned stopRampQuarters = 4; // deceleration in quarter cycles
+        bool diagonal = false;         // transfer diagonal pairs together
     };
 
     class CrawlGait
@@ -40,6 +41,8 @@ namespace catix_kinematics
         FootTargets update(double now);
         bool isStanding() const;
         bool isStopping() const;
+        double cycleDuration() const;
+        double stepLengthLimit() const;
 
     private:
         enum class State { Standing, Moving, Stopping };
@@ -57,8 +60,11 @@ namespace catix_kinematics
         void beginRamp(double from, double to, double now, double duration);
         double currentSpeed(double now) const;
         double phase(double now) const;
+        double phaseInterval() const;
         double remainingSwingTime(double now) const;
         double stride(const SpeedCommand& command, std::size_t leg) const;
+        CartesianFoot crawlOffset(double legPhase, double step) const;
+        CartesianFoot diagonalOffset(double legPhase, double step) const;
 
         FootTargets standingPose;
         std::array<CartesianFoot, 4> standingFeet;
